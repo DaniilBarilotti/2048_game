@@ -12,7 +12,7 @@
     "update": "mate-scripts update",
     "postinstall": "npm run update",
     "test": "npm run lint && npm run test:only",
-    "test:state": "node tests/game-state.test.cjs"
+    "test:state": "node --test tests/game.test.mjs"
   },
   "keywords": [],
   "author": "Mate Academy",

@@ -6,16 +6,15 @@ A browser puzzle built with vanilla JavaScript and SCSS. Combine matching tiles 
 
 ## Controls
 
-Select **Start**, then use the arrow keys or swipe on the board in any of four directions. Short taps are ignored; scrolling is disabled only on the board. **Restart** resets the board and score. A new tile appears only after a move changes the board.
+Select **Start**, then use the arrow keys or swipe on the board. **Undo** takes back the last move or a restart. The board, score and best score are saved in the browser, so a reload continues the game. After reaching 2048 you can keep playing.
 
 ## Implementation
 
-- The board is a two-dimensional array.
-- A row transformation removes zeros, merges matching neighbours once and pads with zeros.
-- Right movement reverses rows; vertical movement transforms columns.
-- Each merged tile increases the score by its new value.
-- Board comparison prevents spawning tiles after ineffective moves.
-- Win and loss messages reflect the board state.
+- `src/scripts/game.mjs` holds the rules without any page access: sliding, merging, new tiles, end of the game.
+- One `slide` function covers all four directions: it reads each line starting at the edge the tiles move towards.
+- `slide` also returns the path of every tile, which `src/scripts/main.js` uses to animate moves and merges (Web Animations API). Animations are off when the system asks for reduced motion.
+- Saved state is validated before use; damaged data starts an empty board.
+- Light and dark colours follow the system setting.
 
 ## Run locally
 
@@ -26,8 +25,8 @@ npm ci
 npm start
 ```
 
-Scripts: `npm run build`, `npm run lint`, `npm run test:only`. Run `npm run test:state` for the dependency-free state regression checks (key guards, tile merging, swipe directions, threshold and cancellation). The project uses the Mate Academy starter toolchain; these commands are available, but their success is not implied by this README.
+Scripts: `npm run build`, `npm run lint`, `npm run test:only`. `npm run test:state` runs the rule tests with Node's built-in test runner. The other commands come from the Mate Academy starter toolchain.
 
 ## Scope and credits
 
-Learning implementation of the existing 2048 game concept, not an original game invention. Starter scripts and the existing GPL-3.0 licence are retained. Keyboard and touch controls share the same movement logic. State persistence is a possible follow-up improvement.
+Learning implementation of the existing 2048 game concept, not an original game invention. Starter scripts and the existing GPL-3.0 licence are retained. Keyboard and touch controls share the same movement logic.

@@ -1,192 +1,152 @@
 'use strict';
 
-const fieldOfGame = document.querySelector('tbody');
-const button = document.querySelector('.button');
-const gameScore = document.querySelector('.game-score');
-const messageStart = document.querySelector('.message-start');
-const messageWin = document.querySelector('.message-win');
-const messageLose = document.querySelector('.message-lose');
+import {
+  DIRECTIONS,
+  TARGET,
+  addTile,
+  createBoard,
+  hasMoves,
+  isBoard,
+  slide,
+} from './game.mjs';
 
-const rowsOfCells = 4;
-let board;
-let points = 0;
+const STORAGE_KEY = '2048-state';
+const SLIDE_MS = 110;
 
-button.addEventListener('click', () => {
-  button.classList.replace('start', 'restart');
-  button.innerText = 'Restart';
-  messageStart.classList.add('hidden');
-  messageWin.classList.add('hidden');
-  messageLose.classList.add('hidden');
+const table = document.querySelector('.game-field');
+const cells = [...table.rows].map((row) => [...row.cells]);
+const startButton = document.querySelector('.button');
+const undoButton = document.querySelector('.undo');
+const scoreElement = document.querySelector('.game-score');
+const bestElement = document.querySelector('.game-best');
+const messages = {
+  start: document.querySelector('.message-start'),
+  win: document.querySelector('.message-win'),
+  lose: document.querySelector('.message-lose'),
+};
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  startGame();
-});
+let board = null;
+let score = 0;
+let best = 0;
+let previous = null;
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+
+    best = Number.isInteger(saved.best) ? saved.best : 0;
+
+    if (isBoard(saved.board) && Number.isInteger(saved.score)) {
+      board = saved.board;
+      score = saved.score;
+    }
+  } catch {
+    // Broken or blocked storage: start with an empty board.
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ board, score, best }));
+  } catch {
+    // The game also works without storage.
+  }
+}
+
+function showMessage(name) {
+  Object.keys(messages).forEach((key) => {
+    messages[key].classList.toggle('hidden', key !== name);
+  });
+}
+
+function createTile(value) {
+  const tile = document.createElement('span');
+
+  tile.className = 'tile';
+  tile.textContent = value;
+
+  return tile;
+}
+
+function render() {
+  (board || createBoard()).forEach((row, r) => {
+    row.forEach((value, c) => {
+      const cell = cells[r][c];
+
+      cell.className = value ? `field-cell field-cell--${value}` : 'field-cell';
+      cell.replaceChildren(...(value ? [createTile(value)] : []));
+    });
+  });
+
+  best = Math.max(best, score);
+  scoreElement.textContent = score;
+  bestElement.textContent = best;
+  undoButton.disabled = !previous;
+  startButton.textContent = board ? 'Restart' : 'Start';
+  startButton.classList.toggle('start', !board);
+  startButton.classList.toggle('restart', !!board);
+}
+
+function pop(cell, delay) {
+  cell.firstChild.animate(
+    [
+      { transform: 'scale(0.4)', opacity: 0 },
+      { transform: 'scale(1.08)', opacity: 1, offset: 0.7 },
+      { transform: 'scale(1)', opacity: 1 },
+    ],
+    { duration: 170, delay, easing: 'ease-out', fill: 'backwards' },
+  );
+}
+
+function animate(moves, added) {
+  if (reducedMotion.matches) {
+    return;
+  }
+
+  moves.forEach(({ from, to, value, merged }) => {
+    const source = cells[from[0]][from[1]];
+    const target = cells[to[0]][to[1]];
+    const shift = `translate(${source.offsetLeft - target.offsetLeft}px, ${
+      source.offsetTop - target.offsetTop
+    }px)`;
+    const path = [{ transform: shift }, { transform: 'none' }];
+    const timing = { duration: SLIDE_MS, easing: 'ease-out' };
+    const result = target.querySelector('.tile:not(.tile--ghost)');
+
+    if (Number(result.textContent) === value) {
+      result.animate(path, timing);
+
+      return;
+    }
+
+    // Both halves of a merge slide with their old value under the new tile.
+    const ghost = createTile(value);
+
+    ghost.classList.add('tile--ghost', `tile--${value}`);
+    target.append(ghost);
+    ghost.animate(path, timing).finished.then(
+      () => ghost.remove(),
+      () => ghost.remove(),
+    );
+
+    if (merged) {
+      pop(target, SLIDE_MS);
+    }
+  });
+
+  pop(cells[added[0]][added[1]], SLIDE_MS);
+}
 
 function startGame() {
-  board = [
-    [0, 0, 0, 0],
-    [0, 0, 0, 0],
-    [0, 0, 0, 0],
-    [0, 0, 0, 0],
-  ];
-
-  points = 0;
-  gameScore.innerText = points;
-
-  placeBlocks();
-  placeBlocks();
-}
-
-function emptyBlock() {
-  for (let i = 0; i < rowsOfCells; i++) {
-    if (board[i].includes(0)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function placeBlocks() {
-  while (emptyBlock()) {
-    const randomRow = Math.floor((Math.random() * rowsOfCells));
-    const randomCol = Math.floor((Math.random() * rowsOfCells));
-
-    if (board[randomRow][randomCol] === 0) {
-      const number = Math.random() < 0.9 ? 2 : 4;
-
-      board[randomRow][randomCol] = number;
-      break;
-    }
-  }
-
-  setCells();
-}
-
-function loseGame() {
-  if (emptyBlock()) {
-    return false;
-  }
-
-  for (let r = 0; r < rowsOfCells; r++) {
-    for (let c = 0; c < rowsOfCells; c++) {
-      if (board[r][c] === board[r][c + 1]) {
-        return false;
-      }
-    }
-  }
-
-  for (let r = 0; r < rowsOfCells - 1; r++) {
-    for (let c = 0; c < rowsOfCells; c++) {
-      if (board[r][c] === board[r + 1][c]) {
-        return false;
-      }
-    }
-  }
-
-  return true;
-}
-
-function setCells() {
-  for (let r = 0; r < rowsOfCells; r++) {
-    for (let c = 0; c < rowsOfCells; c++) {
-      const currentCell = fieldOfGame.rows[r].cells[c];
-      const num = board[r][c];
-
-      currentCell.innerText = '';
-      currentCell.classList.value = '';
-      currentCell.classList.add('field-cell');
-
-      if (num > 0) {
-        currentCell.innerText = num;
-        currentCell.classList.add(`field-cell--${num}`);
-      }
-
-      if (num === 2048) {
-        messageWin.classList.remove('hidden');
-        button.classList.replace('restart', 'start');
-      }
-    }
-  }
-
-  if (loseGame()) {
-    messageLose.classList.remove('hidden');
-  }
-}
-
-function removeEmptyBlocks(row) {
-  return row.filter(num => num !== 0);
-}
-
-function move(row) {
-  let newRow = removeEmptyBlocks(row);
-
-  for (let i = 0; i < newRow.length - 1; i++) {
-    if (newRow[i] === newRow[i + 1]) {
-      newRow[i] *= 2;
-      newRow[i + 1] = 0;
-      points += newRow[i];
-
-      gameScore.innerText = points;
-    }
-  }
-
-  newRow = removeEmptyBlocks(newRow);
-
-  while (newRow.length < rowsOfCells) {
-    newRow.push(0);
-  }
-
-  return newRow;
-}
-
-function moveLeft() {
-  for (let r = 0; r < rowsOfCells; r++) {
-    let row = board[r];
-
-    row = move(row);
-    board[r] = row;
-  }
-}
-
-function moveRight() {
-  for (let r = 0; r < rowsOfCells; r++) {
-    let row = board[r].reverse();
-
-    row = move(row).reverse();
-    board[r] = row;
-  }
-}
-
-function moveUp() {
-  for (let c = 0; c < rowsOfCells; c++) {
-    let column = [board[0][c], board[1][c], board[2][c], board[3][c]];
-
-    column = move(column);
-
-    for (let r = 0; r < rowsOfCells; r++) {
-      board[r][c] = column[r];
-    }
-  }
-}
-
-function moveDown() {
-  for (let c = 0; c < rowsOfCells; c++) {
-    let column = [board[0][c], board[1][c], board[2][c], board[3][c]].reverse();
-
-    column = move(column).reverse();
-
-    for (let r = 0; r < rowsOfCells; r++) {
-      board[r][c] = column[r];
-    }
-  }
-}
-
-function saveBoardState() {
-  return JSON.parse(JSON.stringify(board));
-}
-
-function isBoardStateChanged(originalBoard, newBoard) {
-  return JSON.stringify(originalBoard) !== JSON.stringify(newBoard);
+  previous = board && { board, score };
+  board = createBoard();
+  score = 0;
+  addTile(board);
+  addTile(board);
+  showMessage(null);
+  render();
+  save();
 }
 
 function playMove(direction) {
@@ -194,84 +154,84 @@ function playMove(direction) {
     return;
   }
 
-  const originalBoard = saveBoardState();
+  const result = slide(board, direction);
 
-  switch (direction) {
-    case 'ArrowLeft':
-      moveLeft();
-      break;
-
-    case 'ArrowRight':
-      moveRight();
-      break;
-
-    case 'ArrowUp':
-      moveUp();
-      break;
-
-    case 'ArrowDown':
-      moveDown();
-      break;
+  if (!result.changed) {
+    return;
   }
 
-  if (isBoardStateChanged(originalBoard, board)) {
-    placeBlocks();
-    setCells();
+  const wasWon = board.flat().some((value) => value >= TARGET);
+
+  previous = { board, score };
+  board = result.board;
+  score += result.gained;
+
+  const added = addTile(board);
+
+  render();
+  animate(result.moves, added);
+  save();
+
+  if (!hasMoves(board)) {
+    showMessage('lose');
+  } else if (!wasWon && board.flat().includes(TARGET)) {
+    showMessage('win');
+  } else {
+    showMessage(null);
   }
 }
 
-const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-
-document.addEventListener('keydown', (event) => {
-  if (board && arrows.includes(event.code)) {
-    event.preventDefault();
-  }
+startButton.addEventListener('click', () => {
+  startGame();
+  // The arrow keys and Space should not act on the button after that.
+  startButton.blur();
 });
 
-document.addEventListener('keyup', (event) => {
-  if (board && arrows.includes(event.code)) {
+undoButton.addEventListener('click', () => {
+  ({ board, score } = previous);
+  previous = null;
+  showMessage(null);
+  render();
+  save();
+  undoButton.blur();
+});
+
+document.addEventListener('keydown', (event) => {
+  const modified = event.ctrlKey || event.altKey || event.metaKey;
+
+  if (board && !modified && DIRECTIONS.includes(event.key)) {
     event.preventDefault();
-    playMove(event.code);
+    playMove(event.key);
   }
 });
 
 // Pointer events support touch screens and mouse dragging with the same rules.
-const touchSurface = fieldOfGame.closest('table');
-const swipeThreshold = 30;
-let swipeStart = null;
+const SWIPE_THRESHOLD = 30;
+let swipe = null;
 
-touchSurface.style.touchAction = 'none';
-touchSurface.style.userSelect = 'none';
+table.addEventListener('pointerdown', (event) => {
+  swipe = null;
 
-touchSurface.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || event.button !== 0 || !board) {
-    swipeStart = null;
-
-    return;
+  if (board && event.isPrimary && event.button === 0) {
+    swipe = { x: event.clientX, y: event.clientY };
+    table.setPointerCapture(event.pointerId);
   }
-
-  swipeStart = {
-    id: event.pointerId,
-    x: event.clientX,
-    y: event.clientY,
-  };
-
-  touchSurface.setPointerCapture(event.pointerId);
 });
 
-touchSurface.addEventListener('pointerup', (event) => {
-  if (!swipeStart || event.pointerId !== swipeStart.id) {
+// A move starts as soon as the finger has travelled far enough.
+table.addEventListener('pointermove', (event) => {
+  if (!swipe || !event.isPrimary) {
     return;
   }
 
-  const dx = event.clientX - swipeStart.x;
-  const dy = event.clientY - swipeStart.y;
+  const dx = event.clientX - swipe.x;
+  const dy = event.clientY - swipe.y;
 
-  swipeStart = null;
-
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < swipeThreshold) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_THRESHOLD) {
     return;
   }
+
+  swipe = null;
 
   if (Math.abs(dx) > Math.abs(dy)) {
     playMove(dx > 0 ? 'ArrowRight' : 'ArrowLeft');
@@ -280,10 +240,15 @@ touchSurface.addEventListener('pointerup', (event) => {
   }
 });
 
-touchSurface.addEventListener('pointercancel', () => {
-  swipeStart = null;
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => {
+  table.addEventListener(type, () => {
+    swipe = null;
+  });
 });
 
-touchSurface.addEventListener('lostpointercapture', () => {
-  swipeStart = null;
-});
+load();
+render();
+
+if (board) {
+  showMessage(hasMoves(board) ? null : 'lose');
+}
